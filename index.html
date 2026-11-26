@@ -14,6 +14,7 @@
       --text: #1F2937;
       --border: #D1D5DB;
       --danger: #DC2626;
+      --opt: #6B7280;
     }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { margin: 0; padding: 0; background-color: var(--bg); color: var(--text); font-size: 16px; }
@@ -27,6 +28,7 @@
     .form-group { margin-bottom: 14px; }
     label { display: block; font-weight: bold; margin-bottom: 6px; font-size: 14px; }
     .req { background: var(--danger); color: #fff; font-size: 11px; padding: 2px 5px; border-radius: 4px; margin-left: 6px; }
+    .opt { background: var(--opt); color: #fff; font-size: 11px; padding: 2px 5px; border-radius: 4px; margin-left: 6px; }
     input[type="text"], input[type="tel"], input[type="number"], input[type="datetime-local"], input[type="date"], select, textarea {
       width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 16px; background: #fff;
     }
@@ -143,19 +145,30 @@
 
       <div class="form-group">
         <label>案件番号（QR読取で自動入力）</label>
-        <input type="text" id="updCaseId" placeholder="例：C-0001">
+        <input type="text" id="updCaseId" placeholder="例：T-0001">
       </div>
 
       <div style="font-size:12px; color:#6B7280; margin-bottom:10px;">
-        ※カードが手元にない場合は下の苗字・住所で照合します
+        ※カードがない場合は照合のため苗字・住所を入力してください
       </div>
       <div class="form-group">
         <label>お客様名（苗字）</label>
         <input type="text" id="updLastName" placeholder="例：佐藤">
       </div>
-      <div class="form-group">
-        <label>ご住所</label>
-        <input type="text" id="updAddress" placeholder="例：世田谷区桜丘1-2-3">
+
+      <!-- 【追加】いつでも入力可能なフルネーム・正式住所の更新欄（任意） -->
+      <div style="background:#F9FAFB; border:1px solid #E5E7EB; border-radius:8px; padding:12px; margin-bottom:14px;">
+        <div style="font-size:12px; font-weight:bold; color:var(--primary); margin-bottom:8px;">
+          📝 顧客情報の更新（判明している場合のみ入力）
+        </div>
+        <div class="form-group" style="margin-bottom:8px;">
+          <label>お客様フルネーム<span class="opt">任意</span></label>
+          <input type="text" id="updFullName" placeholder="例：佐藤 健一（分かれば入力）">
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label>ご住所（正式番地・建物名）<span class="opt">任意</span></label>
+          <input type="text" id="updAddress" placeholder="例：世田谷区桜丘1-2-3 メゾン桜101">
+        </div>
       </div>
 
       <hr style="border:none; border-top:1px solid #E5E7EB; margin:16px 0;">
@@ -239,7 +252,7 @@
         </div>
       </div>
 
-      <!-- ③ 商談結果用フィールド（改修：4分岐 ＆ 成約時のみ契約日等を表示） -->
+      <!-- ③ 商談結果用フィールド -->
       <div id="phaseContract" class="hidden">
         <div class="form-group">
           <label>商談結果<span class="req">必須</span></label>
@@ -253,10 +266,6 @@
 
         <!-- 成約時のみ表示される項目 -->
         <div id="contractWinFields">
-          <div class="form-group">
-            <label>お客様フルネーム<span class="req">必須</span></label>
-            <input type="text" id="fullName" placeholder="例：佐藤 健一">
-          </div>
           <div class="form-group">
             <label>契約日<span class="req">必須</span></label>
             <input type="date" id="contractDate">
@@ -439,7 +448,6 @@
     }
   }
 
-  // 商談結果の4分岐切り替え
   function toggleContractResult() {
     const res = document.getElementById('finalResult').value;
     document.getElementById('contractWinFields').classList.toggle('hidden', res !== '成約');
@@ -587,7 +595,10 @@
       } else {
         payload.caseId = document.getElementById('updCaseId').value;
         payload.lastName = document.getElementById('updLastName').value;
+        // 任意更新項目（フルネーム・正式住所）
+        payload.fullName = document.getElementById('updFullName').value;
         payload.address = document.getElementById('updAddress').value;
+
         payload.phase = document.getElementById('updatePhase').value;
         payload.memo = document.getElementById('updMemo').value;
 
@@ -607,14 +618,12 @@
         } else if (payload.phase === 'contract_done') {
           payload.finalResult = document.getElementById('finalResult').value;
 
-          // 結果別の値セット
           if (payload.finalResult === '成約') {
-            payload.fullName = document.getElementById('fullName').value;
             payload.contractDate = document.getElementById('contractDate').value;
             payload.contractAmount = document.getElementById('contractAmount').value;
             payload.costAmount = document.getElementById('costAmount').value;
             if (!payload.contractDate || !payload.contractAmount) {
-              alert("成約時は契約日と契約金額を必ず入力してください");
+              alert("成約時は契約日と契約金額を入力してください");
               btn.disabled = false;
               btn.innerText = origText;
               return;
