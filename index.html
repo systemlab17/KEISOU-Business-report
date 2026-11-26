@@ -39,6 +39,9 @@
     .btn-submit { background: var(--accent); color: #fff; }
     .btn-qr { background: #2563EB; color: #fff; margin-bottom: 12px; }
     .btn:disabled { background: #9CA3AF; }
+    .match-status { font-size: 12px; padding: 6px 10px; border-radius: 6px; margin-top: 6px; display: none; font-weight: bold; }
+    .match-ok { background: #DEF7EC; color: #03543F; display: block; }
+    .match-ng { background: #FDE8E8; color: #9B1C1C; display: block; }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -139,35 +142,35 @@
       <button type="submit" id="btnRegSubmit" class="btn btn-submit">新規登録を送信する</button>
     </form>
 
-    <!-- モード②：進捗報告 -->
+    <!-- モード②：進捗報告（安全ロック・リアルタイム照合付き） -->
     <form id="formUpdate" class="card hidden" onsubmit="submitForm(event, 'update')">
       <button type="button" class="btn btn-qr" onclick="scanQRCode()">📷 カードのQRコードを読み取る</button>
 
+      <!-- 案件番号入力（入力すると顧客名・住所が自動補完） -->
       <div class="form-group">
-        <label>案件番号（QR読取で自動入力）</label>
-        <input type="text" id="updCaseId" placeholder="例：T-0001">
+        <label>案件番号<span class="opt">入力すると顧客が自動照合されます</span></label>
+        <input type="text" id="updCaseId" placeholder="例：T-0001" oninput="debounceLookup('caseId')">
       </div>
 
-      <div style="font-size:12px; color:#6B7280; margin-bottom:10px;">
-        ※カードがない場合は照合のため苗字・住所を入力してください
-      </div>
-      <div class="form-group">
-        <label>お客様名（苗字）</label>
-        <input type="text" id="updLastName" placeholder="例：佐藤">
-      </div>
+      <!-- 照合ステータス表示バッジ -->
+      <div id="lookupStatus" class="match-status"></div>
 
-      <!-- 【追加】いつでも入力可能なフルネーム・正式住所の更新欄（任意） -->
-      <div style="background:#F9FAFB; border:1px solid #E5E7EB; border-radius:8px; padding:12px; margin-bottom:14px;">
+      <!-- お客様名・住所エリア（案件番号で自動入力・変更も可能） -->
+      <div style="background:#F9FAFB; border:1px solid #E5E7EB; border-radius:8px; padding:12px; margin-top:10px; margin-bottom:14px;">
         <div style="font-size:12px; font-weight:bold; color:var(--primary); margin-bottom:8px;">
-          📝 顧客情報の更新（判明している場合のみ入力）
+          👤 対象のお客様情報（自動照合 ＆ 随時更新）
         </div>
-        <div class="form-group" style="margin-bottom:8px;">
-          <label>お客様フルネーム<span class="opt">任意</span></label>
-          <input type="text" id="updFullName" placeholder="例：佐藤 健一（分かれば入力）">
+        <div class="form-group">
+          <label>お客様名（苗字）</label>
+          <input type="text" id="updLastName" placeholder="例：佐藤" oninput="debounceLookup('nameAddr')">
+        </div>
+        <div class="form-group">
+          <label>お客様フルネーム<span class="opt">任意（判明時に入力）</span></label>
+          <input type="text" id="updFullName" placeholder="例：佐藤 健一">
         </div>
         <div class="form-group" style="margin-bottom:0;">
-          <label>ご住所（正式番地・建物名）<span class="opt">任意</span></label>
-          <input type="text" id="updAddress" placeholder="例：世田谷区桜丘1-2-3 メゾン桜101">
+          <label>ご住所（正式番地・建物名など）<span class="opt">任意</span></label>
+          <input type="text" id="updAddress" placeholder="例：岡山市北区〇〇1-2-3" oninput="debounceLookup('nameAddr')">
         </div>
       </div>
 
@@ -264,7 +267,6 @@
           </select>
         </div>
 
-        <!-- 成約時のみ表示される項目 -->
         <div id="contractWinFields">
           <div class="form-group">
             <label>契約日<span class="req">必須</span></label>
@@ -280,7 +282,6 @@
           </div>
         </div>
 
-        <!-- 継続商談時のみ表示される項目 -->
         <div id="contractMeetingFields" class="hidden">
           <div class="form-group">
             <label>次回 商談予定日時<span class="req">必須</span></label>
@@ -288,7 +289,6 @@
           </div>
         </div>
 
-        <!-- 回答待ち時のみ表示される項目 -->
         <div id="contractPendingFields" class="hidden">
           <div class="form-group">
             <label>次回 回答確認・追客日<span class="req">必須</span></label>
@@ -296,7 +296,6 @@
           </div>
         </div>
 
-        <!-- 失注時のみ表示される項目 -->
         <div id="contractLostFields" class="hidden">
           <div class="form-group">
             <label>失注分類</label>
@@ -355,6 +354,7 @@
 
   let currentUserId = "";
   let currentStaffName = "";
+  let lookupTimer = null;
 
   window.onload = async function() {
     try {
@@ -406,6 +406,65 @@
       alert("通信エラー: " + err);
     }
   };
+
+  // リアルタイム顧客検索（文字入力から0.5秒後に自動照合）
+  function debounceLookup(type) {
+    clearTimeout(lookupTimer);
+    lookupTimer = setTimeout(() => {
+      performCustomerLookup(type);
+    }, 500);
+  }
+
+  async function performCustomerLookup(type) {
+    const caseId = document.getElementById('updCaseId').value.trim();
+    const lastName = document.getElementById('updLastName').value.trim();
+    const address = document.getElementById('updAddress').value.trim();
+    const statusBox = document.getElementById('lookupStatus');
+
+    if (type === 'caseId' && !caseId) {
+      statusBox.style.display = 'none';
+      return;
+    }
+    if (type === 'nameAddr' && (!lastName || !address)) {
+      return;
+    }
+
+    try {
+      const res = await fetch(GAS_API_URL, {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'search_customer',
+          caseId: caseId,
+          lastName: lastName,
+          address: address
+        })
+      });
+      const data = await res.json();
+
+      if (data.found) {
+        // 案件番号から引いた場合：名前と住所を自動補完
+        if (type === 'caseId') {
+          document.getElementById('updLastName').value = data.lastName;
+          document.getElementById('updFullName').value = data.fullName;
+          document.getElementById('updAddress').value = data.address;
+        } else {
+          // 名前・住所から引いた場合：案件番号を自動補完
+          document.getElementById('updCaseId').value = data.caseId;
+          if (data.fullName) document.getElementById('updFullName').value = data.fullName;
+        }
+
+        statusBox.className = 'match-status match-ok';
+        statusBox.innerHTML = `✅ 【確認済】${data.fullName || data.lastName + ' 様'} (${data.address}) / 担当: ${data.staffName}`;
+      } else {
+        if (type === 'caseId' && caseId.length >= 4) {
+          statusBox.className = 'match-status match-ng';
+          statusBox.innerHTML = `❌ 該当する案件が見つかりません（番号を確認してください）`;
+        }
+      }
+    } catch (e) {
+      console.log("照合通信待機中...");
+    }
+  }
 
   function populateMasterOptions(options) {
     if (options.caulkingColors && options.caulkingColors.length > 0) {
@@ -521,7 +580,7 @@
       const result = await liff.scanCodeV2();
       if (result && result.value) {
         document.getElementById('updCaseId').value = result.value;
-        alert("案件番号「" + result.value + "」を読み取りました！");
+        performCustomerLookup('caseId');
       }
     } catch (err) {
       alert("QR読取エラー: " + err);
@@ -595,10 +654,8 @@
       } else {
         payload.caseId = document.getElementById('updCaseId').value;
         payload.lastName = document.getElementById('updLastName').value;
-        // 任意更新項目（フルネーム・正式住所）
         payload.fullName = document.getElementById('updFullName').value;
         payload.address = document.getElementById('updAddress').value;
-
         payload.phase = document.getElementById('updatePhase').value;
         payload.memo = document.getElementById('updMemo').value;
 
